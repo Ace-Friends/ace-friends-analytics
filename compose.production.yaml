@@ -1,0 +1,35 @@
+services:
+  analytics:
+    image: ${ANALYTICS_IMAGE:-ace-friends-analytics:production}
+    environment:
+      ANALYTICS_AUTH_API_URL: ${ANALYTICS_AUTH_API_URL:?Set the production Auth base URL}
+      ANALYTICS_AUTH_SERVICE_TOKEN: ${ANALYTICS_AUTH_SERVICE_TOKEN:?Set the service token allowed to verify administrator JWTs}
+      ANALYTICS_SESSION_SECRET: ${ANALYTICS_SESSION_SECRET:?Set a persistent random session secret}
+      ANALYTICS_CLICKHOUSE_PASSWORD: ${ANALYTICS_CLICKHOUSE_PASSWORD:?Set a production ClickHouse password}
+    networks:
+      default: {}
+      ace:
+        aliases:
+          - ace-friends-analytics
+
+  consumer:
+    image: ${ANALYTICS_IMAGE:-ace-friends-analytics:production}
+    environment:
+      ANALYTICS_CLICKHOUSE_PASSWORD: ${ANALYTICS_CLICKHOUSE_PASSWORD:?Set a production ClickHouse password}
+
+  kafka:
+    restart: unless-stopped
+
+  clickhouse:
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_PASSWORD: ${ANALYTICS_CLICKHOUSE_PASSWORD:?Set a production ClickHouse password}
+
+  clickhouse-init:
+    environment:
+      CLICKHOUSE_PASSWORD: ${ANALYTICS_CLICKHOUSE_PASSWORD:?Set a production ClickHouse password}
+
+networks:
+  ace:
+    external: true
+    name: ${ACE_DOCKER_NETWORK:-ace-friends-network}
