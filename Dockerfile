@@ -17,6 +17,13 @@ WORKDIR /app
 COPY pyproject.toml poetry.lock ./
 RUN poetry install --only main --no-root --no-ansi
 
+FROM builder AS test
+RUN poetry install --with dev --no-root --no-ansi
+COPY server ./server
+COPY tests ./tests
+COPY db ./db
+CMD ["python", "-m", "pytest", "-q"]
+
 FROM python:3.12-slim-bookworm AS production
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -12,6 +12,21 @@ services:
       ANALYTICS_HOST: 0.0.0.0
       ANALYTICS_PORT: "15700"
       ANALYTICS_LOG_LEVEL: ${ANALYTICS_LOG_LEVEL:-info}
+      ANALYTICS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ANALYTICS_KAFKA_TOPIC: ${ANALYTICS_KAFKA_TOPIC:-ace.product-events.v1}
+      ANALYTICS_INGESTION_TOKEN: ${ANALYTICS_INGESTION_TOKEN:-}
+      ANALYTICS_REPORT_TOKEN: ${ANALYTICS_REPORT_TOKEN:-}
+      ANALYTICS_AUTH_API_URL: ${ANALYTICS_AUTH_API_URL:-}
+      ANALYTICS_AUTH_SERVICE_TOKEN: ${ANALYTICS_AUTH_SERVICE_TOKEN:-}
+      ANALYTICS_SESSION_SECRET: ${ANALYTICS_SESSION_SECRET:-}
+      ANALYTICS_CORS_ORIGINS: ${ANALYTICS_CORS_ORIGINS:-[]}
+      ANALYTICS_CLICKHOUSE_HOST: clickhouse
+      ANALYTICS_CLICKHOUSE_PASSWORD: ${ANALYTICS_CLICKHOUSE_PASSWORD:-analytics-local}
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      clickhouse-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:${ANALYTICS_PORT:-15700}:15700"
     stop_grace_period: 30s
@@ -20,3 +35,105 @@ services:
       options:
         max-size: "5m"
         max-file: "2"
+
+  consumer:
+    image: ace-friends-analytics:local
+    pull_policy: never
+    command: ["python", "-m", "server.consumer"]
+    init: true
+    restart: unless-stopped
+    stop_signal: SIGINT
+    healthcheck:
+      disable: true
+    environment:
+      ANALYTICS_LOG_LEVEL: ${ANALYTICS_LOG_LEVEL:-info}
+      ANALYTICS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ANALYTICS_KAFKA_TOPIC: ${ANALYTICS_KAFKA_TOPIC:-ace.product-events.v1}
+      ANALYTICS_KAFKA_GROUP_ID: ${ANALYTICS_KAFKA_GROUP_ID:-ace-analytics-clickhouse-v1}
+      ANALYTICS_CLICKHOUSE_HOST: clickhouse
+      ANALYTICS_CLICKHOUSE_PASSWORD: &clickhouse_password ${ANALYTICS_CLICKHOUSE_PASSWORD:-analytics-local}
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      clickhouse-init:
+        condition: service_completed_successfully
+
+  kafka:
+    image: apache/kafka:4.1.2
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 10
+      start_period: 25s
+
+  kafka-init:
+    image: apache/kafka:4.1.2
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command:
+      - --bootstrap-server
+      - kafka:9092
+      - --create
+      - --if-not-exists
+      - --topic
+      - ${ANALYTICS_KAFKA_TOPIC:-ace.product-events.v1}
+      - --partitions
+      - "3"
+      - --replication-factor
+      - "1"
+      - --config
+      - retention.ms=604800000
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.51.4-alpine
+    environment:
+      CLICKHOUSE_DB: analytics
+      CLICKHOUSE_USER: analytics
+      CLICKHOUSE_PASSWORD: *clickhouse_password
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - clickhouse-client --host clickhouse --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --database "$$CLICKHOUSE_DB" --query 'SELECT 1'
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  clickhouse-init:
+    image: clickhouse/clickhouse-server:26.8.51.4-alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - exec clickhouse-client --host clickhouse --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --database "$$CLICKHOUSE_DB" --multiquery < /schema.sql
+    environment:
+      CLICKHOUSE_DB: analytics
+      CLICKHOUSE_USER: analytics
+      CLICKHOUSE_PASSWORD: *clickhouse_password
+    volumes:
+      - ./db/001_product_events.sql:/schema.sql:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+
+volumes:
+  kafka-data:
+  clickhouse-data:
