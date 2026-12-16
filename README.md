@@ -4,11 +4,8 @@
 их в Apache Kafka и сохраняет в ClickHouse через отдельный consumer. Считает
 трёхэтапную воронку Mini App и возвращает агрегаты через API отчёта.
 
-[Мини-курс по сервису с заданиями и лабораторной по Docker](docs/mini-course.md).
-
 ## Что уже работает
 
-Для браузера: [API Mini App и администратора](docs/browser-api.md).
 Публичные маршруты используют Telegram init data/индивидуальную сессию и JWT администратора; сервисные токены остаются на сервере.
 
 
@@ -21,8 +18,6 @@
 - `POST /internal/v1/events` — внутренний приём событий с сервисным Bearer-токеном.
 - `GET /internal/v1/reports/activation?from=YYYY-MM-DD&to=YYYY-MM-DD` — отчёт
   `app_opened` → `onboarding_started` → `profile_completed` с отдельным токеном чтения.
-
-Контракты, методика, формат ответа и подключение интерфейса: [API воронки](docs/activation-api.md).
 
 Пример ответа `/ping`:
 
@@ -254,8 +249,7 @@ poetry run ruff format --check server tests
 poetry run mypy server
 ```
 
-API-тесты запускаются без внешней инфраструктуры. Для проверок на настоящих Kafka
-и ClickHouse см. [инструкцию интеграционных тестов](docs/activation-api.md#настройка-и-проверки).
+API-тесты запускаются без внешней инфраструктуры.
 
 Добавление зависимости выполняется через `poetry add <package>`,
 инструмента разработки — через `poetry add --group dev <package>`.
