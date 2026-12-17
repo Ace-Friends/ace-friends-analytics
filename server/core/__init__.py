@@ -1,1 +1,1 @@
-
+"""Shared runtime configuration."""

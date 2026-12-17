@@ -43,7 +43,7 @@ def test_full_pipeline_and_rejected_partition_key(monkeypatch, browser):
     if browser:
         from unittest.mock import AsyncMock
 
-        from server import browser_auth
+        from server.infrastructure import browser_auth
 
         monkeypatch.setattr(browser_auth, "verify_with_auth", AsyncMock())
         monkeypatch.setattr(settings, "session_secret", SecretStr("pipeline-session-secret-" * 3))

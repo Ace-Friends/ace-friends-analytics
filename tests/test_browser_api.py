@@ -7,12 +7,15 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from server import browser_auth
+from server.application.errors import InvalidCredentials, ServiceUnavailable
 from server.core.config import settings
+from server.infrastructure import browser_auth
+from server.infrastructure.activation import ClickHouseActivationReader
+from server.infrastructure.publisher import KafkaPublisher
+from server.infrastructure.sessions import read_session
 from server.main import app
 
 
@@ -51,6 +54,8 @@ def client(monkeypatch):
         app.state.report_database = SimpleNamespace(
             query=AsyncMock(return_value=SimpleNamespace(result_rows=[(2, 1, 1, 0)]))
         )
+        app.state.publisher = KafkaPublisher(app.state.producer, settings.kafka_topic)
+        app.state.reader = ClickHouseActivationReader(app.state.report_database)
         yield client
 
 
@@ -148,7 +153,7 @@ def test_invalid_telegram_launch_rejected_before_upstream(client, init):
 
 
 def test_auth_rejecting_signature_prevents_session(client):
-    browser_auth.verify_with_auth.side_effect = HTTPException(401, "Invalid signature")
+    browser_auth.verify_with_auth.side_effect = InvalidCredentials("Invalid signature")
     assert (
         client.post(
             "/api/v1/telegram/analytics/session", headers={"X-Telegram-Init-Data": launch()}
@@ -158,7 +163,7 @@ def test_auth_rejecting_signature_prevents_session(client):
 
 
 def test_auth_outage_does_not_issue_session(client):
-    browser_auth.verify_with_auth.side_effect = HTTPException(503, "Auth unavailable")
+    browser_auth.verify_with_auth.side_effect = ServiceUnavailable("Auth unavailable")
     assert (
         client.post(
             "/api/v1/telegram/analytics/session", headers={"X-Telegram-Init-Data": launch()}
@@ -186,11 +191,10 @@ def test_session_tampering_and_missing_session(client):
 
 def test_session_expiration(client):
     token = session(client)
-    claims = browser_auth.read_session(token, datetime.now(UTC))
+    claims = read_session(token, datetime.now(UTC))
     expiry = datetime.fromtimestamp(claims.issued_at_ms / 1000, UTC) + timedelta(hours=2)
-    with pytest.raises(HTTPException) as exc:
-        browser_auth.read_session(token, expiry)
-    assert exc.value.status_code == 401
+    with pytest.raises(InvalidCredentials):
+        read_session(token, expiry)
 
 
 def test_admin_report_accepts_user_jwt_only_after_auth_verifies(client):
@@ -230,7 +234,7 @@ def test_non_admin_or_wrong_purpose_cannot_read_report(client, claims, code):
 
 
 def test_forged_admin_claims_are_not_trusted(client):
-    browser_auth.verify_with_auth.side_effect = HTTPException(401, "Invalid JWT signature")
+    browser_auth.verify_with_auth.side_effect = InvalidCredentials("Invalid JWT signature")
     response = client.get(
         "/api/v1/reports/activation?from=2025-10-01&to=2025-10-01",
         headers={"X-Access-Token": jwt(), "X-Token-Version": "ADMIN_V1"},

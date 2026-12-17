@@ -9,7 +9,8 @@ from uuid import uuid4
 import pytest
 from clickhouse_connect import get_async_client
 
-from server.reports import activation_report
+from server.application.activation import activation_report
+from server.infrastructure.activation import ClickHouseActivationReader
 
 HOST = os.getenv("ANALYTICS_TEST_CLICKHOUSE_HOST")
 pytestmark = pytest.mark.skipif(not HOST, reason="Set ANALYTICS_TEST_CLICKHOUSE_HOST")
@@ -65,7 +66,9 @@ def run_scenario(events, from_date=date(2025, 10, 1), to_date=date(2025, 10, 1),
                                 "kafka_offset",
                             ],
                         )
-                    return await activation_report(db, from_date, to_date, as_of)
+                    return await activation_report(
+                        ClickHouseActivationReader(db), from_date, to_date, as_of
+                    )
             finally:
                 await admin.command(f"DROP DATABASE {name} SYNC")
 
