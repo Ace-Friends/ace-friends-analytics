@@ -5,10 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from fastapi import HTTPException
 
-from server import browser_auth
+from server.application.errors import AccessDenied, InvalidCredentials, ServiceUnavailable
 from server.core.config import settings
+from server.infrastructure import auth as browser_auth
 
 
 class Reply(io.BytesIO):
@@ -18,7 +18,9 @@ class Reply(io.BytesIO):
 @pytest.fixture
 def upstream(monkeypatch):
     monkeypatch.setattr(settings, "auth_api_url", "http://auth.test")
-    opener = SimpleNamespace(open=Mock(return_value=Reply(b'{"message":"valid","role":3,"is_blocked":false}')))
+    opener = SimpleNamespace(
+        open=Mock(return_value=Reply(b'{"message":"valid","role":3,"is_blocked":false}'))
+    )
     monkeypatch.setattr(browser_auth.urllib.request, "build_opener", Mock(return_value=opener))
     return opener
 
@@ -53,25 +55,24 @@ def test_upstream_rejections_and_configuration_errors_fail_closed(upstream, path
     upstream.open.side_effect = urllib.error.HTTPError(
         "http://auth.test", code, "private", {}, None
     )
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(
+        {401: InvalidCredentials, 403: AccessDenied, 503: ServiceUnavailable}[expected]
+    ) as exc:
         browser_auth._post_auth(path, {}, {})
-    assert exc.value.status_code == expected
-    assert "private" not in exc.value.detail
+    assert "private" not in str(exc.value)
 
 
 @pytest.mark.parametrize("body", [b"not JSON", b"{}", b"[]", b'{"message":false}'])
 def test_malformed_success_is_not_authentication(upstream, body):
     upstream.open.return_value = Reply(body)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(ServiceUnavailable):
         browser_auth._post_auth("/jwt/verify", {}, {})
-    assert exc.value.status_code == 503
 
 
 def test_upstream_timeout_is_service_error(upstream):
     upstream.open.side_effect = TimeoutError("private address")
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(ServiceUnavailable):
         browser_auth._post_auth("/jwt/verify", {}, {})
-    assert exc.value.status_code == 503
 
 
 def test_redirect_handler_does_not_forward_credentials():
@@ -88,6 +89,5 @@ def test_report_requires_current_unblocked_admin_role(upstream, role, blocked):
     upstream.open.return_value = Reply(
         json.dumps({"message": "valid", "role": role, "is_blocked": blocked}).encode()
     )
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(AccessDenied):
         browser_auth._post_auth("/jwt/verify", {}, {})
-    assert exc.value.status_code == 403

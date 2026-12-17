@@ -14,7 +14,6 @@ class ProductEvent(BaseModel):
     actor_id: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")]
     channel: Literal["mini_app"]
     occurred_at: Annotated[
-        datetime,
-        AwareDatetime(),
+        AwareDatetime,
         Field(ge=datetime(1900, 1, 1, tzinfo=UTC), lt=datetime(2300, 1, 1, tzinfo=UTC)),
     ]

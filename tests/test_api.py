@@ -8,7 +8,10 @@ from clickhouse_connect.driver.exceptions import DatabaseError
 from fastapi.testclient import TestClient
 
 from server.core.config import settings
-from server.events import ProductEvent
+from server.domain.activation import WINDOW_DAYS
+from server.domain.events import ProductEvent
+from server.infrastructure.activation import ClickHouseActivationReader
+from server.infrastructure.publisher import KafkaPublisher
 from server.main import app
 
 INGEST = {"Authorization": "Bearer test-ingestion-token"}
@@ -25,6 +28,8 @@ def client(monkeypatch):
         app.state.report_database = SimpleNamespace(
             query=AsyncMock(return_value=SimpleNamespace(result_rows=[(3, 2, 1, 0)]))
         )
+        app.state.publisher = KafkaPublisher(app.state.producer, settings.kafka_topic)
+        app.state.reader = ClickHouseActivationReader(app.state.report_database)
         yield client
 
 
@@ -96,6 +101,7 @@ def test_report_response_contract(client):
     assert data["cohortBasis"] == "first_observed_app_opened"
     assert data["channel"] == "mini_app" and data["asOf"].endswith("Z")
     params = app.state.report_database.query.call_args.kwargs["parameters"]
+    assert params["window_days"] == data["windowDays"] == WINDOW_DAYS
     assert params["period_start"].isoformat() == "2025-09-30T21:00:00+00:00"
     assert params["period_end"].isoformat() == "2025-10-07T21:00:00+00:00"
 
