@@ -226,3 +226,8 @@ __marimo__/
 .env
 .env.*
 !.env.example
+
+docker/server/vault-ca.pem
+docker/haproxy/haproxy.cfg
+docker/haproxy/haproxy.cfg.tmp
+docker/haproxy/pending-color

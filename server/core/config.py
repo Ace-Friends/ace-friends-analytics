@@ -13,6 +13,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    revision: str = "local"
+    color: Literal["blue", "green", "local"] = "local"
     host: str = "127.0.0.1"
     port: int = Field(default=15700, ge=1, le=65535)
     log_level: Literal["critical", "error", "warning", "info", "debug", "trace"] = "info"

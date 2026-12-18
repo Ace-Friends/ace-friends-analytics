@@ -35,6 +35,20 @@ Compose запускает API, consumer, Kafka и ClickHouse. Контейне�
 
 [Настройки приложения](server/core/config.py) · [Локальный Compose](compose.yaml) · [Переопределения для продакшена](compose.production.yaml) · [Конфигурация Nginx для Mini App](deploy/nginx-mini-app-analytics.conf)
 
+## Выпуск на Dev2
+
+[Серверный Compose](docker/server/docker-compose.yml) запускается через ace_deploy
+из Infra. Отдельный проект данных предоставляет kafka:9092 и clickhouse.
+[Makefile](Makefile) собирает неактивный цвет, затем Ansible проверяет
+`GET /ready`, переключает HAProxy и обновляет consumer из того же образа.
+Одна реплика на цвет. `/ping` проверяет процесс, `/ready` проверяет лидеров
+партиций и доступ к представлению product_events. Consumer обновляет отметку
+здоровья после опроса Kafka с назначенными партициями. Дополнительно проверяйте lag.
+
+[Серверная точка входа](server/core/runtime.py) читает KV v2 по HTTPS с разными
+AppRole для API и consumer до загрузки Settings. После смены секретов пересоздайте
+контейнеры через выпуск в Infra. Локальный Compose продолжает использовать .env.
+
 ## Структура
 
 - [domain](server/domain) — события, период наблюдения и расчёт конверсий.
@@ -56,3 +70,8 @@ poetry run mypy server
 ```
 
 Для интеграционных тестов задайте `ANALYTICS_TEST_CLICKHOUSE_HOST`, для полного цикла также `ANALYTICS_TEST_KAFKA_BOOTSTRAP_SERVERS`. Используйте тестовое окружение с правами на создание и удаление временных баз и топиков.
+
+Для изолированной проверки десяти интеграционных сценариев запустите
+`bash scripts/test-integration.sh` из корня проекта (локальный Docker Compose v2,
+Bash и OpenSSL). Скрипт создаёт отдельную сеть, временные тома и случайный
+пароль. Он не публикует порты и удаляет свой проект при выходе.

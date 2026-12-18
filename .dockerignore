@@ -11,3 +11,8 @@ __pycache__
 .coverage
 htmlcov
 *.log
+
+docker/server/vault-ca.pem
+docker/haproxy/haproxy.cfg
+docker/haproxy/haproxy.cfg.tmp
+docker/haproxy/pending-color

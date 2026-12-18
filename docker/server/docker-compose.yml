@@ -1,0 +1,90 @@
+x-runtime: &runtime
+  VAULT_SERVICE_URL: ${VAULT_SERVICE_URL:?Vault endpoint required}
+  VAULT_CACERT: /run/secrets/ace-friends/vault-ca.pem
+  RUNTIME_CONFIG_KV_MOUNT: ${RUNTIME_CONFIG_KV_MOUNT:-secret}
+  ANALYTICS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  ANALYTICS_CLICKHOUSE_HOST: clickhouse
+
+x-container: &container
+  restart: unless-stopped
+  stop_grace_period: 30s
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    - ./vault-ca.pem:/run/secrets/ace-friends/vault-ca.pem:ro
+
+x-api: &api
+  <<: *container
+  command: ["python", "-m", "server.core.runtime", "api"]
+  environment: &api-env
+    <<: *runtime
+    VAULT_APPROLE_ROLE_ID: ${VAULT_APPROLE_ROLE_ID:?API role required}
+    VAULT_APPROLE_SECRET_ID: ${VAULT_APPROLE_SECRET_ID:?API secret required}
+    RUNTIME_CONFIG_SERVICE_SECRET_ID: ${RUNTIME_CONFIG_SERVICE_SECRET_ID:?API path required}
+    ANALYTICS_AUTH_API_URL: ${ANALYTICS_AUTH_API_URL:?Auth URL required}
+    ANALYTICS_CLICKHOUSE_USER: analytics_reader
+
+services:
+  app-blue:
+    <<: *api
+    image: ace-friends-analytics:blue
+    environment:
+      <<: *api-env
+      ANALYTICS_COLOR: blue
+    networks:
+      default:
+        aliases: [ace-friends-analytics-app-blue]
+      data: {}
+      ace: {}
+
+  app-green:
+    <<: *api
+    image: ace-friends-analytics:green
+    environment:
+      <<: *api-env
+      ANALYTICS_COLOR: green
+    networks:
+      default:
+        aliases: [ace-friends-analytics-app-green]
+      data: {}
+      ace: {}
+
+  consumer:
+    <<: *container
+    image: ace-friends-analytics:${COLOR:?target color required}
+    command: ["python", "-m", "server.core.runtime", "consumer"]
+    networks: [data, egress]
+    environment:
+      <<: *runtime
+      VAULT_APPROLE_ROLE_ID: ${CONSUMER_ROLE_ID:?consumer role required}
+      VAULT_APPROLE_SECRET_ID: ${CONSUMER_SECRET_ID:?consumer secret required}
+      RUNTIME_CONFIG_SERVICE_SECRET_ID: runtime/analytics-consumer
+      ANALYTICS_CLICKHOUSE_USER: analytics_writer
+      ANALYTICS_HEARTBEAT: /tmp/analytics-poll
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time,sys; sys.exit(time.time()-os.stat('/tmp/analytics-poll').st_mtime > 20)"]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 4
+
+  haproxy:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:15700:15700"
+    volumes:
+      - ../haproxy:/usr/local/etc/haproxy:ro
+    networks:
+      default: {}
+      ace:
+        aliases: [ace-friends-analytics]
+
+networks:
+  ace:
+    external: true
+    name: ${NETWORK_NAME:?ACE network required}
+  data:
+    external: true
+    name: ${ANALYTICS_DATA_NETWORK:?analytics data network required}
+  egress: {}

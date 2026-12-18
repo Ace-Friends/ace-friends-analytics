@@ -41,6 +41,10 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=appuser:appgroup server ./server
 
+ARG ANALYTICS_REVISION=local
+ENV ANALYTICS_REVISION=${ANALYTICS_REVISION}
+LABEL org.opencontainers.image.revision=${ANALYTICS_REVISION}
+
 USER appuser
 
 EXPOSE 15700

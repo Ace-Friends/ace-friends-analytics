@@ -1,0 +1,27 @@
+# Always run with an isolated project name via scripts/test-integration.sh.
+services:
+  kafka:
+    extends:
+      file: compose.yaml
+      service: kafka
+  clickhouse:
+    extends:
+      file: compose.yaml
+      service: clickhouse
+    environment:
+      CLICKHOUSE_PASSWORD: ${TEST_DB_PASSWORD:?missing test password}
+  tests:
+    build:
+      context: .
+      target: test
+    environment:
+      ANALYTICS_TEST_CLICKHOUSE_HOST: clickhouse
+      ANALYTICS_TEST_CLICKHOUSE_PASSWORD: ${TEST_DB_PASSWORD:?missing test password}
+      ANALYTICS_TEST_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    command: ["python", "-m", "pytest", "-q", "tests/test_pipeline_integration.py", "tests/test_reports_integration.py"]
+networks:
+  default:
+    internal: true
+volumes:
+  kafka-data:
+  clickhouse-data:

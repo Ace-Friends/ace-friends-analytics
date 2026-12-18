@@ -167,3 +167,46 @@ def test_swagger_separates_ingestion_and_report_credentials(client):
     paths = schema["paths"]
     assert paths["/internal/v1/events"]["post"]["security"] == [{"IngestionToken": []}]
     assert paths["/internal/v1/reports/activation"]["get"]["security"] == [{"ReportToken": []}]
+
+
+def test_ready_requires_initialized_dependencies(client):
+    app.state.producer = None
+    assert client.get("/ready").status_code == 503
+    assert client.get("/ping").status_code == 200
+
+
+def test_ready_checks_topic_leaders_and_report_view(client, monkeypatch):
+    monkeypatch.setattr(settings, "color", "green")
+    monkeypatch.setattr(settings, "revision", "d" * 40)
+    metadata = SimpleNamespace(
+        partitions_for_topic=lambda _: {0, 1},
+        available_partitions_for_topic=lambda _: {0, 1},
+    )
+    fetch = AsyncMock(return_value=metadata)
+    app.state.producer.client = SimpleNamespace(fetch_all_metadata=fetch)
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready", "color": "green", "revision": "d" * 40}
+    app.state.report_database.query.assert_awaited_once_with(
+        "SELECT event_id FROM product_events LIMIT 0"
+    )
+
+    metadata.available_partitions_for_topic = lambda _: {1}
+    assert client.get("/ready").status_code == 503
+    metadata.partitions_for_topic = lambda _: None
+    assert client.get("/ready").status_code == 503
+    fetch.side_effect = KafkaError("private broker")
+    assert client.get("/ready").status_code == 503
+
+
+@pytest.mark.parametrize("error", [DatabaseError("private host"), TimeoutError()])
+def test_ready_hides_database_failures(client, error):
+    metadata = SimpleNamespace(
+        partitions_for_topic=lambda _: {0},
+        available_partitions_for_topic=lambda _: {0},
+    )
+    app.state.producer.client = SimpleNamespace(fetch_all_metadata=AsyncMock(return_value=metadata))
+    app.state.report_database.query.side_effect = error
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert "private" not in response.text

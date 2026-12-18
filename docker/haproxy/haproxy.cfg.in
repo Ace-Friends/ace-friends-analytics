@@ -1,0 +1,20 @@
+global
+    log stdout format raw local0
+
+defaults
+    mode http
+    timeout connect 3s
+    timeout client 30s
+    timeout server 30s
+
+resolvers docker
+    nameserver dns 127.0.0.11:53
+    hold valid 5s
+
+frontend analytics
+    bind :15700
+    default_backend controllers_@COLOR@
+
+backend controllers_@COLOR@
+    option httpchk GET /ping
+    server api ace-friends-analytics-app-@COLOR@:15700 check resolvers docker init-addr libc,none
