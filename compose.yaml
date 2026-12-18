@@ -120,7 +120,11 @@ services:
       start_period: 20s
 
   clickhouse-init:
-    image: clickhouse/clickhouse-server:26.8.51.4-alpine
+    build:
+      context: ./db
+      dockerfile_inline: |
+        FROM clickhouse/clickhouse-server:26.8.51.4-alpine
+        COPY 001_product_events.sql /schema.sql
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - exec clickhouse-client --host clickhouse --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --database "$$CLICKHOUSE_DB" --multiquery < /schema.sql
@@ -128,8 +132,6 @@ services:
       CLICKHOUSE_DB: analytics
       CLICKHOUSE_USER: analytics
       CLICKHOUSE_PASSWORD: *clickhouse_password
-    volumes:
-      - ./db/001_product_events.sql:/schema.sql:ro
     depends_on:
       clickhouse:
         condition: service_healthy
