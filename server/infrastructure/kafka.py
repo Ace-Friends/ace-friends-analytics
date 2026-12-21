@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 
 from aiokafka import AIOKafkaConsumer
 from aiokafka.errors import CommitFailedError
@@ -43,11 +44,15 @@ async def store_batch(
     return offsets
 
 
-async def run_consumer(consumer: AIOKafkaConsumer, store: EventStore) -> None:
+async def run_consumer(
+    consumer: AIOKafkaConsumer, store: EventStore, heartbeat: Callable[[], None] | None = None
+) -> None:
     while True:
         records = await consumer.getmany(
             timeout_ms=1000 * POLL_INTERVAL_SECONDS, max_records=MAX_BATCH_SIZE
         )
+        if heartbeat and consumer.assignment():
+            heartbeat()
         if not records:
             continue
 

@@ -1,9 +1,12 @@
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 
 import uvicorn
 from aiokafka import AIOKafkaProducer
-from fastapi import FastAPI, Request
+from aiokafka.errors import KafkaError
+from clickhouse_connect.driver.exceptions import ClickHouseError
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -26,6 +29,8 @@ from server.infrastructure.publisher import KafkaPublisher
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     identity: BrowserIdentity = browser_auth
     app.state.identity = identity
+    app.state.producer = None
+    app.state.report_database = None
     app.state.publisher = None
     app.state.reader = None
     async with AsyncExitStack() as stack:
@@ -39,11 +44,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                     request_timeout_ms=5000,
                 )
             )
+            app.state.producer = producer
             app.state.publisher = KafkaPublisher(producer, settings.kafka_topic)
         if settings.clickhouse_host is not None and (
             settings.report_token is not None or settings.auth_service_token is not None
         ):
             database = await stack.enter_async_context(await connect_database())
+            app.state.report_database = database
             app.state.reader = ClickHouseActivationReader(database)
         yield
 
@@ -67,6 +74,26 @@ app.add_middleware(
         "X-Token-Version",
     ],
 )
+
+
+@app.get("/ready", tags=["health"])
+async def ready(request: Request) -> dict[str, str]:
+    state = request.app.state
+    unavailable = HTTPException(status_code=503, detail="Analytics dependencies unavailable")
+    if state.producer is None or state.report_database is None:
+        raise unavailable
+    try:
+        async with asyncio.timeout(2):
+            metadata = await state.producer.client.fetch_all_metadata()
+            partitions = metadata.partitions_for_topic(settings.kafka_topic)
+            if not partitions or partitions != metadata.available_partitions_for_topic(
+                settings.kafka_topic
+            ):
+                raise unavailable
+            await state.report_database.query("SELECT event_id FROM product_events LIMIT 0")
+    except (OSError, KafkaError, ClickHouseError) as exc:
+        raise unavailable from exc
+    return {"status": "ready", "color": settings.color, "revision": settings.revision}
 
 
 @app.get("/ping", tags=["health"], summary="Проверка доступности сервиса")

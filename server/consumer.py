@@ -1,5 +1,8 @@
 import asyncio
 import logging
+import os
+import signal
+from pathlib import Path
 
 from aiokafka import AIOKafkaConsumer
 
@@ -28,9 +31,27 @@ async def consume() -> None:
         ) as consumer,
     ):
         logger.info("Subscribed to %s as %s", settings.kafka_topic, settings.kafka_group_id)
-        await run_consumer(consumer, ClickHouseEventStore(database))
+        marker = os.getenv("ANALYTICS_HEARTBEAT")
+        if marker:
+            Path(marker).unlink(missing_ok=True)
+            for table in ("product_events_raw", "rejected_events"):
+                await database.query(f"DESCRIBE TABLE {table}")
+            await run_consumer(consumer, ClickHouseEventStore(database), Path(marker).touch)
+        else:
+            await run_consumer(consumer, ClickHouseEventStore(database))
+
+
+async def main() -> None:
+    task = asyncio.create_task(consume())
+    loop = asyncio.get_running_loop()
+    if os.name == "posix":
+        loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    try:
+        await task
+    except asyncio.CancelledError:
+        logger.info("Consumer stopped")
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=settings.log_level.upper().replace("TRACE", "DEBUG"))
-    asyncio.run(consume())
+    asyncio.run(main())

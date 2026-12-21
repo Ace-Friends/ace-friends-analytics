@@ -35,11 +35,22 @@ Compose запускает API, consumer, Kafka и ClickHouse. Контейне�
 
 [Настройки приложения](server/core/config.py) · [Локальный Compose](compose.yaml) · [Переопределения для продакшена](compose.production.yaml) · [Конфигурация Nginx для Mini App](deploy/nginx-mini-app-analytics.conf)
 
-## Ручной запуск на сервере
+## Выпуск на Dev2 и prod
 
-Для запуска используйте обычный Compose с переменными из защищённого `.env`.
-Analytics слушает порт `15900`. Nginx передаёт запросы Mini App на
-`127.0.0.1:15900`.
+Локально, на Dev2 и в prod Analytics использует порт `15900`. На сервере Nginx
+передаёт запросы Mini App на `127.0.0.1:15900`.
+
+[Серверный Compose](docker/server/docker-compose.yml) запускается через ace_deploy
+из Infra. Отдельный проект данных предоставляет kafka:9092 и clickhouse.
+[Makefile](Makefile) собирает неактивный цвет, затем Ansible проверяет
+`GET /ready`, переключает HAProxy и обновляет consumer из того же образа.
+Одна реплика на цвет. `/ping` проверяет процесс, `/ready` проверяет лидеров
+партиций и доступ к представлению product_events. Consumer обновляет отметку
+здоровья после опроса Kafka с назначенными партициями. Дополнительно проверяйте lag.
+
+[Серверная точка входа](server/core/runtime.py) читает KV v2 по HTTPS с разными
+AppRole для API и consumer до загрузки Settings. После смены секретов пересоздайте
+контейнеры через выпуск в Infra. Локальный Compose продолжает использовать .env.
 
 ## Структура
 

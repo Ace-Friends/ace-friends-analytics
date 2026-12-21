@@ -74,6 +74,8 @@ def test_full_pipeline_and_rejected_partition_key(monkeypatch, browser):
                             async with httpx.AsyncClient(
                                 transport=httpx.ASGITransport(app=app), base_url="http://test"
                             ) as client:
+                                ready = await client.get("/ready")
+                                assert ready.status_code == 200
                                 events = [
                                     {
                                         "schema_version": 1,

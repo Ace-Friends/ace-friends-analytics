@@ -8,7 +8,7 @@ from aiokafka.structs import TopicPartition
 
 from server.domain.events import ProductEvent
 from server.infrastructure.event_store import ClickHouseEventStore
-from server.infrastructure.kafka import store_batch
+from server.infrastructure.kafka import run_consumer, store_batch
 
 
 def message(offset, value):
@@ -47,3 +47,16 @@ def test_storage_failure_prevents_returning_offsets():
                 ClickHouseEventStore(database), {TopicPartition("events", 1): [message(0, b"bad")]}
             )
         )
+
+
+def test_consumer_heartbeat_requires_an_assignment():
+    consumer = SimpleNamespace(
+        getmany=AsyncMock(side_effect=[{}, {}, asyncio.CancelledError()]),
+        assignment=iter([set(), {TopicPartition("events", 0)}]).__next__,
+    )
+    polls = []
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            run_consumer(consumer, None, lambda: polls.append(consumer.getmany.await_count))
+        )
+    assert polls == [2]
