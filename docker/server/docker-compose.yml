@@ -72,7 +72,7 @@ services:
     image: haproxy:3.2-alpine
     restart: unless-stopped
     ports:
-      - "127.0.0.1:15900:15900"
+      - "127.0.0.1:15910:15910"
     volumes:
       - ../haproxy:/usr/local/etc/haproxy:ro
     networks:

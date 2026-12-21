@@ -31,7 +31,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VIRTUAL_ENV=/opt/venv \
     PATH="/opt/venv/bin:$PATH" \
     ANALYTICS_HOST=0.0.0.0 \
-    ANALYTICS_PORT=15900
+    ANALYTICS_PORT=15910
 
 RUN groupadd --system appgroup \
     && useradd --system --gid appgroup --home-dir /app --shell /usr/sbin/nologin appuser
@@ -47,7 +47,7 @@ LABEL org.opencontainers.image.revision=${ANALYTICS_REVISION}
 
 USER appuser
 
-EXPOSE 15900
+EXPOSE 15910
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request; from server.core.config import settings; urllib.request.urlopen(f'http://127.0.0.1:{settings.port}/ping', timeout=3).read()"]

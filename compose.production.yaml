@@ -1,7 +1,7 @@
 services:
   analytics:
     ports: !override
-      - "127.0.0.1:15900:15900"
+      - "127.0.0.1:15910:15910"
     image: ${ANALYTICS_IMAGE:-ace-friends-analytics:production}
     environment:
       ANALYTICS_AUTH_API_URL: ${ANALYTICS_AUTH_API_URL:?Set the production Auth base URL}
