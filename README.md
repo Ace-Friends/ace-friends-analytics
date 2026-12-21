@@ -13,7 +13,7 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-[Swagger UI](http://127.0.0.1:15700/docs) · [OpenAPI](http://127.0.0.1:15700/openapi.json) · [Проверка процесса](http://127.0.0.1:15700/ping)
+[Swagger UI](http://127.0.0.1:15900/docs) · [OpenAPI](http://127.0.0.1:15900/openapi.json) · [Проверка процесса](http://127.0.0.1:15900/ping)
 
 Compose запускает API, consumer, Kafka и ClickHouse. Контейнеры `kafka-init` и `clickhouse-init` завершаются после инициализации. Остановить сервисы с сохранением данных можно командой `docker compose stop`.
 
@@ -37,8 +37,8 @@ Compose запускает API, consumer, Kafka и ClickHouse. Контейне�
 
 ## Выпуск на Dev2 и prod
 
-На сервере Analytics слушает `127.0.0.1:15900`. Nginx передаёт запросы Mini App
-на этот порт. Локальный Compose публикует API на `127.0.0.1:15700` для Vite.
+Локально, на Dev2 и в prod Analytics использует порт `15900`. На сервере Nginx
+передаёт запросы Mini App на `127.0.0.1:15900`.
 
 [Серверный Compose](docker/server/docker-compose.yml) запускается через ace_deploy
 из Infra. Отдельный проект данных предоставляет kafka:9092 и clickhouse.

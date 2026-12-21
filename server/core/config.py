@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     revision: str = "local"
     color: Literal["blue", "green", "local"] = "local"
     host: str = "127.0.0.1"
-    port: int = Field(default=15700, ge=1, le=65535)
+    port: int = Field(default=15900, ge=1, le=65535)
     log_level: Literal["critical", "error", "warning", "info", "debug", "trace"] = "info"
     kafka_bootstrap_servers: str | None = None
     kafka_topic: str = "ace.product-events.v1"

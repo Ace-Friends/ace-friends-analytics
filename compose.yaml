@@ -28,7 +28,7 @@ services:
       clickhouse-init:
         condition: service_completed_successfully
     ports:
-      - "127.0.0.1:${ANALYTICS_PORT:-15700}:15900"
+      - "127.0.0.1:${ANALYTICS_PORT:-15900}:15900"
     stop_grace_period: 30s
     logging:
       driver: json-file
