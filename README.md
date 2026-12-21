@@ -35,7 +35,10 @@ Compose запускает API, consumer, Kafka и ClickHouse. Контейне�
 
 [Настройки приложения](server/core/config.py) · [Локальный Compose](compose.yaml) · [Переопределения для продакшена](compose.production.yaml) · [Конфигурация Nginx для Mini App](deploy/nginx-mini-app-analytics.conf)
 
-## Выпуск на Dev2
+## Выпуск на Dev2 и prod
+
+На сервере Analytics слушает `127.0.0.1:15900`. Nginx передаёт запросы Mini App
+на этот порт. Локальный Compose публикует API на `127.0.0.1:15700` для Vite.
 
 [Серверный Compose](docker/server/docker-compose.yml) запускается через ace_deploy
 из Infra. Отдельный проект данных предоставляет kafka:9092 и clickhouse.

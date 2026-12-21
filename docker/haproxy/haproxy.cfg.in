@@ -12,9 +12,9 @@ resolvers docker
     hold valid 5s
 
 frontend analytics
-    bind :15700
+    bind :15900
     default_backend controllers_@COLOR@
 
 backend controllers_@COLOR@
     option httpchk GET /ping
-    server api ace-friends-analytics-app-@COLOR@:15700 check resolvers docker init-addr libc,none
+    server api ace-friends-analytics-app-@COLOR@:15900 check resolvers docker init-addr libc,none
