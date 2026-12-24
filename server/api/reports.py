@@ -5,9 +5,9 @@ from annotated_types import Ge, Le
 from fastapi import APIRouter, Depends, Query
 
 from server.api.dependencies import get_browser_reader, get_internal_reader
-from server.application.activation import activation_report
+from server.application.activation import activation_report, registration_activity_report
 from server.application.ports import ActivationReader
-from server.domain.activation import ActivationReport
+from server.domain.activation import ActivationReport, RegistrationActivityReport
 
 router = APIRouter()
 ReportDate = Annotated[date, Ge(date(1900, 1, 1)), Le(date(2299, 12, 30))]
@@ -41,3 +41,17 @@ async def browser_activation_report(
     to_date: ToDate,
 ) -> ActivationReport:
     return await activation_report(reader, from_date, to_date, datetime.now(UTC))
+
+
+@router.get(
+    "/internal/v1/reports/registration-activity",
+    response_model=RegistrationActivityReport,
+    tags=["reports"],
+    summary="Уникальные открытия, начала регистрации и созданные игровые анкеты за период",
+)
+async def get_registration_activity(
+    reader: Annotated[ActivationReader, Depends(get_internal_reader)],
+    from_date: FromDate,
+    to_date: ToDate,
+) -> RegistrationActivityReport:
+    return await registration_activity_report(reader, from_date, to_date, datetime.now(UTC))

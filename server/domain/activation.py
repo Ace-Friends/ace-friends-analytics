@@ -9,7 +9,7 @@ MOSCOW = ZoneInfo("Europe/Moscow")
 WINDOW_DAYS = 7
 
 
-class FunnelCounts(BaseModel):
+class EventCounts(BaseModel):
     opened: int
     started: int
     completed: int
@@ -31,8 +31,17 @@ class ActivationReport(BaseModel):
     asOf: datetime
     status: Literal["no_data", "observing", "ready"]
     observingUsers: int
-    counts: FunnelCounts
+    counts: EventCounts
     conversion: FunnelConversion
+
+
+class RegistrationActivityReport(BaseModel):
+    from_date: date = Field(serialization_alias="from")
+    to_date: date = Field(serialization_alias="to")
+    timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
+    basis: Literal["event_date"] = "event_date"
+    asOf: datetime
+    counts: EventCounts
 
 
 def percentage(numerator: int, denominator: int) -> float | None:
@@ -73,7 +82,7 @@ class ActivationTotals:
             asOf=as_of,
             status=status,
             observingUsers=self.observing,
-            counts=FunnelCounts(opened=self.opened, started=self.started, completed=self.completed),
+            counts=EventCounts(opened=self.opened, started=self.started, completed=self.completed),
             conversion=FunnelConversion(
                 openToStart=percentage(self.started, self.opened),
                 startToComplete=percentage(self.completed, self.started),

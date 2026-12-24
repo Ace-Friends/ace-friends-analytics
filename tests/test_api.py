@@ -167,3 +167,38 @@ def test_swagger_separates_ingestion_and_report_credentials(client):
     paths = schema["paths"]
     assert paths["/internal/v1/events"]["post"]["security"] == [{"IngestionToken": []}]
     assert paths["/internal/v1/reports/activation"]["get"]["security"] == [{"ReportToken": []}]
+
+
+@pytest.mark.parametrize(
+    "actor_id,expected_status", [("user_42", 202), ("tg_42", 422), ("user_0", 422)]
+)
+def test_backend_completion_uses_an_internal_account_actor(client, actor_id, expected_status):
+    payload = event("profile_completed") | {"actor_id": actor_id, "channel": "backend"}
+    response = client.post("/internal/v1/events", json=payload, headers=INGEST)
+
+    assert response.status_code == expected_status
+    if expected_status == 202:
+        assert app.state.producer.send_and_wait.call_args.kwargs["key"] == b"user_42"
+    else:
+        app.state.producer.send_and_wait.assert_not_called()
+
+
+def test_registration_activity_report_returns_separate_counts_without_conversion(client):
+    url = "/internal/v1/reports/registration-activity?from=2025-11-01&to=2025-11-07"
+    query = app.state.report_database.query
+    query.return_value.result_rows = [(0, 1, 2)]
+
+    assert client.get(url, headers=INGEST).status_code == 401
+    query.assert_not_called()
+
+    response = client.get(url, headers=REPORT)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["basis"] == "event_date"
+    assert data["counts"] == {"opened": 0, "started": 1, "completed": 2}
+    assert "conversion" not in data
+    assert "windowDays" not in data
+    params = query.call_args.kwargs["parameters"]
+    assert params["period_start"].isoformat() == "2025-10-31T21:00:00+00:00"
+    assert params["period_end"].isoformat() == "2025-11-07T21:00:00+00:00"
+    assert "window_days" not in params

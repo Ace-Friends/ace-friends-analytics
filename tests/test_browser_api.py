@@ -269,3 +269,58 @@ def test_disabled_browser_sessions_fail_closed(client, monkeypatch):
         ).status_code
         == 503
     )
+
+
+def test_account_opening_uses_verified_user_id_without_a_second_auth_check(client):
+    browser_auth.verify_with_auth.return_value = {"user_id": 42, "is_blocked": False}
+    grant = client.post(
+        "/api/v1/telegram/analytics/session",
+        json={"user_id": 42},
+        headers={"X-Access-Token": "account-token", "X-Token-Version": "USER_V1"},
+    )
+    assert grant.status_code == 200
+    browser_auth.verify_with_auth.assert_awaited_once_with(
+        "/jwt/verify",
+        {"X-Access-Token": "test-auth-service-token"},
+        {"access_token": "account-token", "token_version": "USER_V1"},
+        require_admin=False,
+    )
+
+    headers = {"X-Analytics-Session": grant.json()["session_token"]}
+    event = {"event_id": str(uuid4()), "event_name": "registered_app_opened", "elapsed_ms": 0}
+    assert client.post("/api/v1/events", json=event, headers=headers).status_code == 202
+    assert client.post("/api/v1/events", json=event, headers=headers).status_code == 202
+    for call in app.state.producer.send_and_wait.call_args_list:
+        assert call.kwargs["key"] == b"user_42"
+        assert json.loads(call.kwargs["value"])["actor_id"] == "user_42"
+    browser_auth.verify_with_auth.assert_awaited_once()
+
+    assert (
+        client.post(
+            "/api/v1/events", json=event | {"event_name": "onboarding_started"}, headers=headers
+        ).status_code
+        == 422
+    )
+
+
+@pytest.mark.parametrize(
+    "verified,requested_user_id",
+    [({"user_id": 42, "is_blocked": False}, 43), ({"user_id": 42, "is_blocked": True}, 42)],
+)
+def test_account_session_requires_matching_unblocked_identity(client, verified, requested_user_id):
+    browser_auth.verify_with_auth.return_value = verified
+    response = client.post(
+        "/api/v1/telegram/analytics/session",
+        json={"user_id": requested_user_id},
+        headers={"X-Access-Token": "account-token", "X-Token-Version": "USER_V1"},
+    )
+    assert response.status_code == 403
+    assert "session_token" not in response.json()
+
+
+def test_telegram_session_cannot_claim_a_registered_opening(client):
+    token = session(client)
+    event = {"event_id": str(uuid4()), "event_name": "registered_app_opened", "elapsed_ms": 0}
+    response = client.post("/api/v1/events", json=event, headers={"X-Analytics-Session": token})
+    assert response.status_code == 422
+    app.state.producer.send_and_wait.assert_not_awaited()

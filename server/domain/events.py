@@ -1,8 +1,9 @@
+import re
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 
 class ProductEvent(BaseModel):
@@ -10,10 +11,23 @@ class ProductEvent(BaseModel):
 
     schema_version: Annotated[int, Field(strict=True, ge=1, le=1)]
     event_id: UUID
-    event_name: Literal["app_opened", "onboarding_started", "profile_completed"]
+    event_name: Literal[
+        "app_opened", "onboarding_started", "profile_completed", "registered_app_opened"
+    ]
     actor_id: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")]
-    channel: Literal["mini_app"]
+    channel: Literal["mini_app", "backend"]
     occurred_at: Annotated[
         AwareDatetime,
         Field(ge=datetime(1900, 1, 1, tzinfo=UTC), lt=datetime(2300, 1, 1, tzinfo=UTC)),
     ]
+
+    @model_validator(mode="after")
+    def validate_event_identity(self) -> Self:
+        registered_actor = re.fullmatch(r"user_[1-9][0-9]{0,18}", self.actor_id)
+        if self.event_name == "registered_app_opened" and not registered_actor:
+            raise ValueError("Registered opening requires an internal user actor")
+        if self.channel == "backend" and (
+            self.event_name != "profile_completed" or not registered_actor
+        ):
+            raise ValueError("Backend profile completion requires an internal user actor")
+        return self

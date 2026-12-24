@@ -23,9 +23,9 @@ def session_key() -> bytes:
     return secret.get_secret_value().encode()
 
 
-def sign_session(telegram_id: int, now: datetime, key: bytes) -> SessionGrant:
+def sign_session(actor_id: str, now: datetime, key: bytes) -> SessionGrant:
     claims = SessionClaims(
-        actor_id=f"tg_{telegram_id}", issued_at_ms=int(now.timestamp() * 1000), session_id=uuid4()
+        actor_id=actor_id, issued_at_ms=int(now.timestamp() * 1000), session_id=uuid4()
     )
     payload = _encode(claims.model_dump_json().encode())
     signature = _encode(hmac.digest(key, ("analytics-v1." + payload).encode(), hashlib.sha256))

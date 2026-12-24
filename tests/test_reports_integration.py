@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from clickhouse_connect import get_async_client
 
-from server.application.activation import activation_report
+from server.application.activation import activation_report, registration_activity_report
 from server.infrastructure.activation import ClickHouseActivationReader
 
 HOST = os.getenv("ANALYTICS_TEST_CLICKHOUSE_HOST")
@@ -18,7 +18,13 @@ AS_OF = datetime(2025, 10, 20, tzinfo=UTC)
 OPEN = datetime(2025, 10, 1, tzinfo=UTC)
 
 
-def run_scenario(events, from_date=date(2025, 10, 1), to_date=date(2025, 10, 1), as_of=AS_OF):
+def run_scenario(
+    events,
+    from_date=date(2025, 10, 1),
+    to_date=date(2025, 10, 1),
+    as_of=AS_OF,
+    reporter=activation_report,
+):
     async def scenario():
         name = "test_activation_" + uuid4().hex
         options = dict(
@@ -44,7 +50,7 @@ def run_scenario(events, from_date=date(2025, 10, 1), to_date=date(2025, 10, 1),
                                     1,
                                     stage,
                                     actor,
-                                    "mini_app",
+                                    event_ids[1] if len(event_ids) > 1 else "mini_app",
                                     when,
                                     "test",
                                     0,
@@ -66,9 +72,7 @@ def run_scenario(events, from_date=date(2025, 10, 1), to_date=date(2025, 10, 1),
                                 "kafka_offset",
                             ],
                         )
-                    return await activation_report(
-                        ClickHouseActivationReader(db), from_date, to_date, as_of
-                    )
+                    return await reporter(ClickHouseActivationReader(db), from_date, to_date, as_of)
             finally:
                 await admin.command(f"DROP DATABASE {name} SYNC")
 
@@ -185,3 +189,27 @@ def test_window_is_anchored_to_first_opening_and_not_restarted():
 def test_deadline_closes_observation():
     report = run_scenario([("a", "app_opened", OPEN)], as_of=OPEN + timedelta(days=7))
     assert report.status == "ready" and report.observingUsers == 0
+
+
+def test_event_date_report_counts_returns_and_completions_in_their_own_period():
+    later = OPEN + timedelta(days=31)
+    completed = ("user_42", "profile_completed", later, uuid4(), "backend")
+    report = run_scenario(
+        [
+            ("tg_7", "app_opened", OPEN),
+            ("tg_7", "app_opened", later),
+            ("tg_7", "app_opened", later + timedelta(hours=1)),
+            ("tg_9", "onboarding_started", later),
+            ("tg_7", "profile_completed", later),
+            completed,
+            completed,
+            ("user_42", "profile_completed", later, uuid4(), "backend"),
+            ("user_99", "profile_completed", later, uuid4(), "backend"),
+            ("user_13", "profile_completed", later + timedelta(days=1), uuid4(), "backend"),
+        ],
+        from_date=later.date(),
+        to_date=later.date(),
+        as_of=later + timedelta(hours=12),
+        reporter=registration_activity_report,
+    )
+    assert report.counts.model_dump() == {"opened": 1, "started": 1, "completed": 2}

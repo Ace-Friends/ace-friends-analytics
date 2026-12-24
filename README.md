@@ -2,7 +2,7 @@
 
 Сервис продуктовой аналитики Telegram Mini App. Принимает события, сохраняет их через Kafka в ClickHouse и возвращает отчёт о регистрации за выбранный период.
 
-Воронка учитывает три события: `app_opened` → `onboarding_started` → `profile_completed`. Первые два отправляет Mini App. Завершение анкеты должен подтвердить backend через внутренний API.
+Отчёт активности считает три независимых показателя за период. Mini App отправляет `app_opened` и `onboarding_started` с идентификатором `tg_<telegram_id>`. Dating отправляет `profile_completed` с идентификатором `user_<users.id>` и каналом `backend` после подтверждения сохранения игровой анкеты от Database.
 
 ## Локальный запуск
 
@@ -21,17 +21,20 @@ Compose запускает API, consumer, Kafka и ClickHouse. Контейне�
 
 | Метод и путь | Назначение | Доступ |
 | --- | --- | --- |
-| `POST /api/v1/telegram/analytics/session` | Получить сессию Mini App | `X-Telegram-Init-Data` |
-| `POST /api/v1/events` | Передать открытие или начало регистрации | `X-Analytics-Session` |
+| `POST /api/v1/telegram/analytics/session` | Получить сессию запуска или аккаунта Mini App | `X-Telegram-Init-Data` либо `X-Access-Token` и `X-Token-Version` с телом `{ user_id }` |
+| `POST /api/v1/events` | Передать открытие, начало регистрации или открытие с готовым профилем | `X-Analytics-Session` |
 | `GET /api/v1/reports/activation` | Получить отчёт для админки | `X-Access-Token` и `X-Token-Version: ADMIN_V1` |
 | `POST /internal/v1/events` | Передать любое из трёх событий | Bearer, `ANALYTICS_INGESTION_TOKEN` |
-| `GET /internal/v1/reports/activation` | Получить отчёт для сервиса | Bearer, `ANALYTICS_REPORT_TOKEN` |
+| `GET /internal/v1/reports/activation` | Получить отчёт воронки для существующих клиентов | Bearer, `ANALYTICS_REPORT_TOKEN` |
+| `GET /internal/v1/reports/registration-activity` | Получить независимые счётчики за период | Bearer, `ANALYTICS_REPORT_TOKEN` |
 
-Оба отчёта принимают `from` и `to` в формате `YYYY-MM-DD` за 1–366 дней включительно. Когорту определяет первое зафиксированное открытие по московскому времени. На прохождение этапов отводится семь суток с момента открытия.
+При загрузке готового профиля Mini App отправляет `registered_app_opened` с сессией аккаунта. Analytics сверяет переданный ID с ответом Auth и привязывает сессию к `user_<user_id>`. Событие хранится отдельно от открытий на Telegram ID.
+
+Отчёты принимают `from` и `to` в формате `YYYY-MM-DD` за 1–366 дней включительно по Москве. Отчёт активности считает уникальные идентификаторы отдельно для каждого события по его дате. Для прежнего отчёта воронки сохраняется семидневное окно с первого зафиксированного открытия.
 
 ## Конфигурация
 
-Для браузерных маршрутов укажите `ANALYTICS_AUTH_API_URL`. Для сессий Mini App нужен `ANALYTICS_SESSION_SECRET` длиной от 32 символов, для проверки JWT администратора — `ANALYTICS_AUTH_SERVICE_TOKEN`. Разрешённые источники для CORS задаются JSON-массивом в `ANALYTICS_CORS_ORIGINS`.
+Для браузерных маршрутов укажите `ANALYTICS_AUTH_API_URL`. Для сессий Mini App нужен `ANALYTICS_SESSION_SECRET` длиной от 32 символов, для проверки JWT аккаунта и администратора — `ANALYTICS_AUTH_SERVICE_TOKEN`. Разрешённые источники для CORS задаются JSON-массивом в `ANALYTICS_CORS_ORIGINS`.
 
 [Настройки приложения](server/core/config.py) · [Локальный Compose](compose.yaml) · [Переопределения для продакшена](compose.production.yaml) · [Конфигурация Nginx для Mini App](deploy/nginx-mini-app-analytics.conf)
 
