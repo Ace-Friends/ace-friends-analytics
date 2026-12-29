@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -173,7 +174,7 @@ def test_swagger_separates_ingestion_and_report_credentials(client):
     "actor_id,expected_status", [("user_42", 202), ("tg_42", 422), ("user_0", 422)]
 )
 def test_backend_completion_uses_an_internal_account_actor(client, actor_id, expected_status):
-    payload = event("profile_completed") | {"actor_id": actor_id, "channel": "backend"}
+    payload = backend_completion() | {"actor_id": actor_id}
     response = client.post("/internal/v1/events", json=payload, headers=INGEST)
 
     assert response.status_code == expected_status
@@ -202,3 +203,93 @@ def test_registration_activity_report_returns_separate_counts_without_conversion
     assert params["period_start"].isoformat() == "2025-10-31T21:00:00+00:00"
     assert params["period_end"].isoformat() == "2025-11-07T21:00:00+00:00"
     assert "window_days" not in params
+
+
+def backend_completion():
+    return event("profile_completed") | {
+        "actor_id": "user_42",
+        "channel": "backend",
+        "search_type": "REAL_MEETING",
+        "profile_id": 123,
+    }
+
+
+@pytest.mark.parametrize("mode", ["JUST_PLAY", "REAL_MEETING"])
+def test_backend_preserves_mode_and_profile(client, mode):
+    payload = backend_completion() | {"search_type": mode}
+    response = client.post("/internal/v1/events", json=payload, headers=INGEST)
+    assert response.status_code == 202
+    assert response.json() == {"event_id": payload["event_id"]}
+    message = app.state.producer.send_and_wait.call_args.kwargs
+    assert message["key"] == b"user_42"
+    assert json.loads(message["value"]) == payload
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"schema_version": 2},
+        {"schema_version": "2"},
+        {"channel": "mini_app"},
+        {"event_name": "app_opened"},
+        {"actor_id": "tg_42"},
+        {"actor_id": "user_0"},
+        {"profile_id": 0},
+        {"profile_id": 2**63},
+        {"profile_id": True},
+        {"profile_id": "123"},
+        {"profile_id": None},
+        {"search_type": "NOTIFY_ON_NEW_PROFILES"},
+        {"search_type": None},
+        {"extra": "no"},
+    ],
+)
+def test_invalid_backend_completion_never_reaches_kafka(client, change):
+    response = client.post(
+        "/internal/v1/events", json=backend_completion() | change, headers=INGEST
+    )
+    assert response.status_code == 422
+    app.state.producer.send_and_wait.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "missing", [("profile_id",), ("search_type",), ("profile_id", "search_type")]
+)
+def test_backend_requires_both_profile_fields(client, missing):
+    payload = backend_completion()
+    for field in missing:
+        del payload[field]
+    response = client.post("/internal/v1/events", json=payload, headers=INGEST)
+    assert response.status_code == 422
+    app.state.producer.send_and_wait.assert_not_called()
+
+
+def test_profile_modes_report_access_period_and_result(client):
+    url = "/internal/v1/reports/profile-modes?from=2025-11-01&to=2025-11-07"
+    query = app.state.report_database.query
+    query.return_value.result_rows = [
+        ("REAL_MEETING", 4, 3, 1, 2, 1),
+        ("ALL", 4, 3, 1, 2, 1),
+    ]
+    assert client.get(url, headers=INGEST).status_code == 401
+    assert client.get(url.replace("11-07", "10-30"), headers=REPORT).status_code == 422
+    query.assert_not_called()
+    response = client.get(url, headers=REPORT)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["basis"] == "first_observed_profile"
+    assert data["from"] == "2025-11-01" and data["to"] == "2025-11-07"
+    assert (
+        data["totals"]
+        == data["byMode"]["REAL_MEETING"]
+        == {
+            "createdProfiles": 4,
+            "uniqueCreators": 3,
+            "firstRegistrations": 1,
+            "secondModeUsers": 2,
+            "recreatedProfiles": 1,
+        }
+    )
+    assert set(data["byMode"]["JUST_PLAY"].values()) == {0}
+    query.side_effect = DatabaseError("unavailable")
+    assert client.get(url, headers=REPORT).status_code == 503

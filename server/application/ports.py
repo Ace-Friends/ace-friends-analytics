@@ -2,7 +2,12 @@ from datetime import datetime
 from typing import Protocol
 
 from server.application.events import SessionClaims, SessionGrant
-from server.domain.activation import ActivationPeriod, ActivationTotals, EventCounts
+from server.domain.activation import (
+    ActivationPeriod,
+    ActivationTotals,
+    EventCounts,
+    ProfileModeTotals,
+)
 from server.domain.events import ProductEvent
 
 
@@ -16,6 +21,10 @@ class ActivationReader(Protocol):
     async def registration_activity(
         self, period: ActivationPeriod, as_of: datetime
     ) -> EventCounts: ...
+
+    async def profile_modes(
+        self, period: ActivationPeriod, as_of: datetime
+    ) -> ProfileModeTotals: ...
 
 
 class BrowserIdentity(Protocol):

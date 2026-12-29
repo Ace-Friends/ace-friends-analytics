@@ -21,6 +21,8 @@ class ClickHouseEventStore:
                     event.actor_id,
                     event.channel,
                     event.occurred_at,
+                    event.profile_id,
+                    event.search_type or "",
                     *record.coordinates,
                 )
             )
@@ -35,6 +37,8 @@ class ClickHouseEventStore:
                     "actor_id",
                     "channel",
                     "occurred_at",
+                    "profile_id",
+                    "search_type",
                     "topic",
                     "partition_id",
                     "kafka_offset",

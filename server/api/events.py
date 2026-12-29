@@ -28,6 +28,7 @@ class AccountSessionRequest(BaseModel):
     status_code=status.HTTP_202_ACCEPTED,
     tags=["events"],
     summary="Поставить событие в журнал Kafka",
+    description="Для backend-события profile_completed обязательны profile_id и search_type (JUST_PLAY или REAL_MEETING).",
 )
 async def publish_event(
     event: ProductEvent,

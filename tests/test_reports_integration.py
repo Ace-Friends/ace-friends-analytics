@@ -9,13 +9,35 @@ from uuid import uuid4
 import pytest
 from clickhouse_connect import get_async_client
 
-from server.application.activation import activation_report, registration_activity_report
+from server.application.activation import (
+    activation_report,
+    profile_modes_report,
+    registration_activity_report,
+)
 from server.infrastructure.activation import ClickHouseActivationReader
 
 HOST = os.getenv("ANALYTICS_TEST_CLICKHOUSE_HOST")
 pytestmark = pytest.mark.skipif(not HOST, reason="Set ANALYTICS_TEST_CLICKHOUSE_HOST")
 AS_OF = datetime(2025, 10, 20, tzinfo=UTC)
 OPEN = datetime(2025, 10, 1, tzinfo=UTC)
+
+
+def event_row(
+    offset, actor, stage, when, event_id=None, channel="mini_app", profile_id=None, mode=""
+):
+    return (
+        event_id or uuid4(),
+        1,
+        stage,
+        actor,
+        channel,
+        profile_id,
+        mode,
+        when,
+        "test",
+        0,
+        offset,
+    )
 
 
 def run_scenario(
@@ -41,22 +63,7 @@ def run_scenario(
                         if statement.strip():
                             await db.command(statement)
                     if events:
-                        rows = []
-                        for item in events:
-                            actor, stage, when, *event_ids = item
-                            rows.append(
-                                (
-                                    event_ids[0] if event_ids else uuid4(),
-                                    1,
-                                    stage,
-                                    actor,
-                                    event_ids[1] if len(event_ids) > 1 else "mini_app",
-                                    when,
-                                    "test",
-                                    0,
-                                    len(rows),
-                                )
-                            )
+                        rows = [event_row(offset, *item) for offset, item in enumerate(events)]
                         await db.insert(
                             "product_events_raw",
                             rows,
@@ -66,6 +73,8 @@ def run_scenario(
                                 "event_name",
                                 "actor_id",
                                 "channel",
+                                "profile_id",
+                                "search_type",
                                 "occurred_at",
                                 "topic",
                                 "partition_id",
@@ -191,9 +200,13 @@ def test_deadline_closes_observation():
     assert report.status == "ready" and report.observingUsers == 0
 
 
+def completion(user, profile, mode, when=OPEN):
+    return (f"user_{user}", "profile_completed", when, uuid4(), "backend", profile, mode)
+
+
 def test_event_date_report_counts_returns_and_completions_in_their_own_period():
     later = OPEN + timedelta(days=31)
-    completed = ("user_42", "profile_completed", later, uuid4(), "backend")
+    completed = completion(42, 1, "JUST_PLAY", later)
     report = run_scenario(
         [
             ("tg_7", "app_opened", OPEN),
@@ -203,9 +216,11 @@ def test_event_date_report_counts_returns_and_completions_in_their_own_period():
             ("tg_7", "profile_completed", later),
             completed,
             completed,
-            ("user_42", "profile_completed", later, uuid4(), "backend"),
-            ("user_99", "profile_completed", later, uuid4(), "backend"),
-            ("user_13", "profile_completed", later + timedelta(days=1), uuid4(), "backend"),
+            completion(42, 2, "JUST_PLAY", later),
+            completion(99, 3, "JUST_PLAY", later),
+            completion(77, 4, "REAL_MEETING", later),
+            ("user_101", "profile_completed", later, uuid4(), "backend"),
+            completion(13, 5, "JUST_PLAY", later + timedelta(days=1)),
         ],
         from_date=later.date(),
         to_date=later.date(),
@@ -213,3 +228,85 @@ def test_event_date_report_counts_returns_and_completions_in_their_own_period():
         reporter=registration_activity_report,
     )
     assert report.counts.model_dump() == {"opened": 1, "started": 1, "completed": 2}
+
+
+def test_modes_count_creations_once_and_classify_both_directions():
+    later = OPEN + timedelta(hours=1)
+    first = completion(1, 10, "JUST_PLAY")
+    report = run_scenario(
+        [
+            completion(1, 11, "REAL_MEETING", later),
+            first,
+            first,
+            completion(1, 10, "JUST_PLAY"),
+            completion(1, 12, "JUST_PLAY", later),
+            completion(2, 20, "REAL_MEETING"),
+            completion(2, 21, "JUST_PLAY", later),
+            completion(2, 22, "REAL_MEETING", later),
+        ],
+        reporter=profile_modes_report,
+    )
+    assert report.totals.model_dump() == {
+        "createdProfiles": 6,
+        "uniqueCreators": 2,
+        "firstRegistrations": 2,
+        "secondModeUsers": 2,
+        "recreatedProfiles": 2,
+    }
+    for mode in ("JUST_PLAY", "REAL_MEETING"):
+        assert report.byMode[mode].model_dump() == {
+            "createdProfiles": 3,
+            "uniqueCreators": 2,
+            "firstRegistrations": 1,
+            "secondModeUsers": 1,
+            "recreatedProfiles": 1,
+        }
+
+
+def test_history_precedes_moscow_period_and_second_mode_survives_recreation():
+    start = OPEN - timedelta(hours=3)
+    end = start + timedelta(days=1)
+    report = run_scenario(
+        [
+            completion(1, 10, "JUST_PLAY", start - timedelta(days=31)),
+            completion(1, 11, "JUST_PLAY", start),
+            completion(1, 12, "REAL_MEETING", end - timedelta(microseconds=1)),
+            completion(2, 20, "REAL_MEETING", end),
+        ],
+        reporter=profile_modes_report,
+    )
+    assert report.totals.firstRegistrations == 0
+    assert report.totals.uniqueCreators == 1
+    assert report.totals.createdProfiles == 2
+    assert report.byMode["JUST_PLAY"].recreatedProfiles == 1
+    assert report.byMode["REAL_MEETING"].secondModeUsers == 1
+
+
+def test_equal_timestamps_use_profile_id_and_events_after_as_of_are_excluded():
+    report = run_scenario(
+        [
+            completion(1, 11, "JUST_PLAY"),
+            completion(1, 10, "REAL_MEETING"),
+            completion(2, 12, "JUST_PLAY", OPEN + timedelta(microseconds=1)),
+        ],
+        as_of=OPEN,
+        reporter=profile_modes_report,
+    )
+    assert report.totals.createdProfiles == 2
+    assert report.byMode["REAL_MEETING"].firstRegistrations == 1
+    assert report.byMode["JUST_PLAY"].secondModeUsers == 1
+
+
+def test_unattributed_and_browser_completions_are_excluded():
+    report = run_scenario(
+        [
+            ("user_1", "profile_completed", OPEN, uuid4(), "backend"),
+            ("user_2", "profile_completed", OPEN, uuid4(), "backend", None, "JUST_PLAY"),
+            ("user_3", "profile_completed", OPEN, uuid4(), "backend", 3, ""),
+            ("user_4", "profile_completed", OPEN, uuid4(), "mini_app", 4, "REAL_MEETING"),
+        ],
+        reporter=profile_modes_report,
+    )
+    assert set(report.totals.model_dump().values()) == {0}
+    assert set(report.byMode) == {"JUST_PLAY", "REAL_MEETING"}
+    assert report.byMode["JUST_PLAY"] == report.byMode["REAL_MEETING"] == report.totals

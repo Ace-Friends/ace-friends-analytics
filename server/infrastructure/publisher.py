@@ -22,7 +22,7 @@ class KafkaPublisher:
                 await self.producer.send_and_wait(
                     self.topic,
                     key=event.actor_id.encode(),
-                    value=event.model_dump_json().encode(),
+                    value=event.model_dump_json(exclude_none=True).encode(),
                 )
         except (KafkaError, TimeoutError) as error:
             logger.warning("Kafka delivery was not confirmed (%s)", type(error).__name__)

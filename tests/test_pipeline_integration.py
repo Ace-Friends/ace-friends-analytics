@@ -194,6 +194,8 @@ def test_full_pipeline_and_rejected_partition_key(monkeypatch, browser):
                                     f"SELECT count() FROM {database_name}.product_events"
                                 )
                                 assert counts.result_rows[0][0] == 3
+                                if not browser:
+                                    await check_profile_modes(client, report_headers)
                     finally:
                         worker.cancel()
                         with suppress(asyncio.CancelledError):
@@ -205,3 +207,45 @@ def test_full_pipeline_and_rejected_partition_key(monkeypatch, browser):
             await admin.close()
 
     asyncio.run(scenario())
+
+
+async def check_profile_modes(client, report_headers):
+    first = {
+        "schema_version": 1,
+        "event_name": "profile_completed",
+        "channel": "backend",
+        "actor_id": "user_55",
+        "event_id": str(uuid4()),
+        "occurred_at": "2025-09-01T00:00:00Z",
+        "profile_id": 41,
+        "search_type": "REAL_MEETING",
+    }
+    second = first | {
+        "event_id": str(uuid4()),
+        "occurred_at": "2025-10-01T00:00:00Z",
+        "profile_id": 42,
+        "search_type": "JUST_PLAY",
+    }
+    # Deliver the older registration last, with a retry of the second mode.
+    for payload in (second, second, first):
+        response = await client.post(
+            "/internal/v1/events",
+            json=payload,
+            headers={"Authorization": "Bearer test-ingestion-token"},
+        )
+        assert response.status_code == 202
+
+    url = "/internal/v1/reports/profile-modes?from=2025-10-01&to=2025-10-01"
+    for _ in range(100):
+        report = await client.get(url, headers=report_headers)
+        assert report.status_code == 200
+        data = report.json()
+        if data["totals"]["secondModeUsers"] == 1:
+            break
+        await asyncio.sleep(0.1)
+    else:
+        pytest.fail("Second mode missing from profile report")
+    assert data["totals"]["firstRegistrations"] == 0
+    assert data["totals"]["createdProfiles"] == 1
+    assert data["byMode"]["JUST_PLAY"]["secondModeUsers"] == 1
+    assert data["byMode"]["REAL_MEETING"]["createdProfiles"] == 0

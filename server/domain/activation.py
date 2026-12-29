@@ -5,6 +5,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
+from server.domain.events import SearchType
+
 MOSCOW = ZoneInfo("Europe/Moscow")
 WINDOW_DAYS = 7
 
@@ -89,3 +91,24 @@ class ActivationTotals:
                 openToComplete=percentage(self.completed, self.opened),
             ),
         )
+
+
+class ProfileCounts(BaseModel):
+    createdProfiles: int = 0
+    uniqueCreators: int = 0
+    firstRegistrations: int = 0
+    secondModeUsers: int = 0
+    recreatedProfiles: int = 0
+
+
+class ProfileModeTotals(BaseModel):
+    totals: ProfileCounts
+    byMode: dict[SearchType, ProfileCounts]
+
+
+class ProfileModesReport(ProfileModeTotals):
+    from_date: date = Field(serialization_alias="from")
+    to_date: date = Field(serialization_alias="to")
+    timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
+    basis: Literal["first_observed_profile"] = "first_observed_profile"
+    asOf: datetime
