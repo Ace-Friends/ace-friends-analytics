@@ -21,15 +21,15 @@ Compose запускает API, consumer, Kafka и ClickHouse. Контейне�
 
 | Метод и путь | Назначение | Доступ |
 | --- | --- | --- |
-| `POST /api/v1/telegram/analytics/session` | Получить сессию запуска или аккаунта Mini App | `X-Telegram-Init-Data` либо `X-Access-Token` и `X-Token-Version` с телом `{ user_id }` |
-| `POST /api/v1/events` | Передать открытие, начало регистрации или открытие с готовым профилем | `X-Analytics-Session` |
+| `POST /api/v1/telegram/analytics/session` | Получить сессию запуска Mini App | `X-Telegram-Init-Data` |
+| `POST /api/v1/events` | Передать открытие или начало регистрации | `X-Analytics-Session` |
 | `GET /api/v1/reports/activation` | Получить отчёт для админки | `X-Access-Token` и `X-Token-Version: ADMIN_V1` |
 | `POST /internal/v1/events` | Передать продуктовое событие | Bearer, `ANALYTICS_INGESTION_TOKEN` |
 | `GET /internal/v1/reports/activation` | Получить отчёт воронки для существующих клиентов | Bearer, `ANALYTICS_REPORT_TOKEN` |
 | `GET /internal/v1/reports/registration-activity` | Получить независимые счётчики за период | Bearer, `ANALYTICS_REPORT_TOKEN` |
 | `GET /internal/v1/reports/profile-modes` | Получить статистику по режимам и общий итог | Bearer, `ANALYTICS_REPORT_TOKEN` |
 
-При загрузке готового профиля Mini App отправляет `registered_app_opened` с сессией аккаунта. Analytics сверяет переданный ID с ответом Auth и привязывает сессию к `user_<user_id>`. Событие хранится отдельно от открытий на Telegram ID.
+Для каждого запуска Mini App учитывается одно событие `app_opened` с идентификатором `tg_<telegram_id>`, в том числе при наличии анкеты. Загрузка профиля не создаёт вторую сессию. Пользовательский JWT в Analytics не передаётся.
 
 Отчёты принимают `from` и `to` в формате `YYYY-MM-DD` за 1–366 дней включительно по Москве. Отчёт активности считает уникальные идентификаторы отдельно для каждого события по его дате. Для прежнего отчёта воронки сохраняется семидневное окно с первого зафиксированного открытия.
 
@@ -66,7 +66,7 @@ Compose запускает API, consumer, Kafka и ClickHouse. Контейне�
 
 ## Конфигурация
 
-Для браузерных маршрутов укажите `ANALYTICS_AUTH_API_URL`. Для сессий Mini App нужен `ANALYTICS_SESSION_SECRET` длиной от 32 символов, для проверки JWT аккаунта и администратора — `ANALYTICS_AUTH_SERVICE_TOKEN`. Разрешённые источники для CORS задаются JSON-массивом в `ANALYTICS_CORS_ORIGINS`.
+Для браузерных маршрутов укажите `ANALYTICS_AUTH_API_URL`. Для сессий Mini App нужен `ANALYTICS_SESSION_SECRET` длиной от 32 символов, для проверки JWT администратора — `ANALYTICS_AUTH_SERVICE_TOKEN`. Разрешённые источники для CORS задаются JSON-массивом в `ANALYTICS_CORS_ORIGINS`.
 
 [Настройки приложения](server/core/config.py) · [Локальный Compose](compose.yaml) · [Переопределения для продакшена](compose.production.yaml) · [Конфигурация Nginx для Mini App](deploy/nginx-mini-app-analytics.conf)
 

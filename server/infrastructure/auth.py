@@ -21,9 +21,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _post_auth(
-    path: str, headers: dict[str, str], body: dict[str, str], *, require_admin: bool = True
-) -> dict[str, object]:
+def _post_auth(path: str, headers: dict[str, str], body: dict[str, str]) -> None:
     if settings.auth_api_url is None:
         raise ServiceUnavailable("Browser authentication is disabled")
     request = urllib.request.Request(
@@ -42,11 +40,10 @@ def _post_auth(
             payload = cast(dict[str, object], raw)
             if response.status != 200 or not payload.get("message"):
                 raise ServiceUnavailable("Invalid authentication service response")
-            if path == "/jwt/verify" and require_admin:
+            if path == "/jwt/verify":
                 role = payload.get("role")
                 if type(role) is not int or role != 3 or payload.get("is_blocked") is not False:
                     raise AccessDenied("Administrator access is required")
-            return payload
     except urllib.error.HTTPError as error:
         # On /jwt/verify, 401 concerns the server's service credential, not the JWT.
         if error.code in (400, 403, 422) or (error.code == 401 and path == "/telegram/verify"):
@@ -56,7 +53,5 @@ def _post_auth(
         raise ServiceUnavailable("Authentication service is unavailable") from error
 
 
-async def verify_with_auth(
-    path: str, headers: dict[str, str], body: dict[str, str], *, require_admin: bool = True
-) -> dict[str, object]:
-    return await asyncio.to_thread(_post_auth, path, headers, body, require_admin=require_admin)
+async def verify_with_auth(path: str, headers: dict[str, str], body: dict[str, str]) -> None:
+    await asyncio.to_thread(_post_auth, path, headers, body)

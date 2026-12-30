@@ -30,10 +30,6 @@ class ActivationReader(Protocol):
 class BrowserIdentity(Protocol):
     async def issue_session(self, init_data: str | None, now: datetime) -> SessionGrant: ...
 
-    async def issue_account_session(
-        self, token: str | None, version: str | None, user_id: int, now: datetime
-    ) -> SessionGrant: ...
-
     def read_session(self, token: str | None, now: datetime) -> SessionClaims: ...
 
     async def require_administrator(

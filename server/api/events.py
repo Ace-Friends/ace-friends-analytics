@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
 from server.api.dependencies import get_event_publisher, get_identity
 from server.application.events import BrowserEvent, SessionGrant, browser_event
@@ -15,12 +15,6 @@ router = APIRouter()
 
 class AcceptedEvent(BaseModel):
     event_id: UUID
-
-
-class AccountSessionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    user_id: Annotated[int, Field(strict=True, gt=0, lt=2**63)]
 
 
 @router.post(
@@ -42,22 +36,13 @@ async def publish_event(
     "/api/v1/telegram/analytics/session",
     response_model=SessionGrant,
     tags=["browser events"],
-    summary="Mini App: получить сессию аналитики для запуска или аккаунта",
+    summary="Mini App: получить сессию аналитики запуска",
 )
 async def create_browser_session(
     request: Request,
     init_data: Annotated[str | None, Header(alias="X-Telegram-Init-Data")] = None,
-    account: AccountSessionRequest | None = None,
-    access_token: Annotated[str | None, Header(alias="X-Access-Token")] = None,
-    token_version: Annotated[str | None, Header(alias="X-Token-Version")] = None,
 ) -> SessionGrant:
-    identity = get_identity(request)
-    now = datetime.now(UTC)
-    if account is not None:
-        return await identity.issue_account_session(
-            access_token, token_version, account.user_id, now
-        )
-    return await identity.issue_session(init_data, now)
+    return await get_identity(request).issue_session(init_data, datetime.now(UTC))
 
 
 @router.post(

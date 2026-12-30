@@ -18,7 +18,7 @@ class SessionGrant(BaseModel):
 
 class SessionClaims(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    actor_id: str = Field(pattern=r"^(tg|user)_[1-9][0-9]{0,18}$")
+    actor_id: str = Field(pattern=r"^tg_[1-9][0-9]{0,18}$")
     issued_at_ms: int = Field(strict=True, ge=0)
     session_id: UUID
 
@@ -26,15 +26,11 @@ class SessionClaims(BaseModel):
 class BrowserEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event_id: UUID
-    event_name: Literal["app_opened", "onboarding_started", "registered_app_opened"]
+    event_name: Literal["app_opened", "onboarding_started"]
     elapsed_ms: Annotated[int, Field(strict=True, ge=0, lt=SESSION_TTL_MS)]
 
 
 def browser_event(event: BrowserEvent, claims: SessionClaims, now: datetime) -> ProductEvent:
-    registered_event = event.event_name == "registered_app_opened"
-    if registered_event != claims.actor_id.startswith("user_"):
-        raise InvalidInput("Event does not match the analytics session")
-
     occurred_at = datetime.fromtimestamp(claims.issued_at_ms / 1000, UTC) + timedelta(
         milliseconds=event.elapsed_ms
     )

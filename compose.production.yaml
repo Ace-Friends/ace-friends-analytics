@@ -5,7 +5,7 @@ services:
     image: ${ANALYTICS_IMAGE:-ace-friends-analytics:production}
     environment:
       ANALYTICS_AUTH_API_URL: ${ANALYTICS_AUTH_API_URL:?Set the production Auth base URL}
-      ANALYTICS_AUTH_SERVICE_TOKEN: ${ANALYTICS_AUTH_SERVICE_TOKEN:?Set the service token allowed to verify account and administrator JWTs}
+      ANALYTICS_AUTH_SERVICE_TOKEN: ${ANALYTICS_AUTH_SERVICE_TOKEN:?Set the service token allowed to verify administrator JWTs}
       ANALYTICS_SESSION_SECRET: ${ANALYTICS_SESSION_SECRET:?Set a persistent random session secret}
       ANALYTICS_CLICKHOUSE_PASSWORD: ${ANALYTICS_CLICKHOUSE_PASSWORD:?Set a production ClickHouse password}
     networks:
